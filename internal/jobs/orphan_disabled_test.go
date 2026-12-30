@@ -14,3 +14,13 @@ func TestQueuedOrphanCleanupIsInert(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestQueuedDeletionJobsAreInert(t *testing.T) {
+	ctx := context.Background()
+	if err := new(TrashCleanupWorker).Work(ctx, &river.Job[TrashCleanupSweepArgs]{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := new(PendingFilePurgeWorker).Work(ctx, &river.Job[PurgeSweepArgs]{}); err != nil {
+		t.Fatal(err)
+	}
+}

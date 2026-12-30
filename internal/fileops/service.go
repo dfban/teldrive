@@ -152,72 +152,48 @@ func (s *Service) Copy(ctx context.Context, in CopyInput) (*sqlcgen.File, error)
 		return nil, err
 	}
 	copied := make(map[uuid.UUID][]copiedPart, len(sourceFileIDs))
-	cleanup := make([]telegramstore.StoredPart, 0)
-	compensate := func() {
-		grouped := make(map[int64][]int64)
-		for _, part := range cleanup {
-			if part.ChannelID != 0 && part.MessageID > 0 {
-				grouped[part.ChannelID] = append(grouped[part.ChannelID], part.MessageID)
-			}
-		}
-		for channelID, messageIDs := range grouped {
-			_ = s.storage.DeleteMessages(context.Background(), in.UserID, channelID, messageIDs)
-		}
-	}
-
 	for index, part := range parts {
 		oldID, ok := dbtypes.GoogleUUID(part.FileID)
 		if !ok {
-			compensate()
 			return nil, ErrNotFound
 		}
 		stored, err := s.storage.CopyPart(ctx, in.UserID, part.ChannelID, part.MessageID, destinationChannels[index])
 		if err != nil {
-			compensate()
 			return nil, fmt.Errorf("copy Telegram part %d: %w", part.PartNo, err)
 		}
 		if !part.StoredSize.Valid || stored.Size != part.StoredSize.Int64 {
-			cleanup = append(cleanup, stored)
-			compensate()
 			return nil, telegramstore.ErrSizeMismatch
 		}
-		cleanup = append(cleanup, stored)
 		copied[oldID] = append(copied[oldID], copiedPart{Part: *part, Stored: stored})
 	}
 
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
-		compensate()
 		return nil, err
 	}
 	defer tx.Rollback(ctx)
 	queries := s.queries.WithTx(tx)
 	if err := queries.AcquireAdvisoryTransactionLock(ctx, copyDestinationLockID(in.UserID, in.ParentID)); err != nil {
-		compensate()
 		return nil, fmt.Errorf("lock copy destination: %w", err)
 	}
 	conflict, conflictErr := queries.LockUploadDestinationConflict(ctx, sqlcgen.LockUploadDestinationConflictParams{
 		UserID: in.UserID, ParentID: dbtypes.OptionalUUID(in.ParentID), Name: rootName,
 	})
 	if conflictErr != nil && !errors.Is(conflictErr, pgx.ErrNoRows) {
-		compensate()
 		return nil, fmt.Errorf("check copy destination conflict: %w", conflictErr)
 	}
 	var replacedIDs []uuid.UUID
 	if conflictErr == nil {
 		conflictID, ok := dbtypes.GoogleUUID(conflict.ID)
 		if !ok {
-			compensate()
 			return nil, catalog.ErrConflict
 		}
 		switch in.ConflictPolicy {
 		case sqlcgen.NameConflictPolicyFail:
-			compensate()
 			return nil, catalog.ErrConflict
 		case sqlcgen.NameConflictPolicyRename:
 			rootName, err = nextAvailableCopyName(ctx, queries, in.UserID, in.ParentID, rootName)
 			if err != nil {
-				compensate()
 				return nil, err
 			}
 		case sqlcgen.NameConflictPolicyReplace:
@@ -225,7 +201,6 @@ func (s *Service) Copy(ctx context.Context, in CopyInput) (*sqlcgen.File, error)
 				FileID: dbtypes.UUID(conflictID), UserID: in.UserID,
 			})
 			if err != nil {
-				compensate()
 				return nil, fmt.Errorf("list replaced copy destination subtree: %w", err)
 			}
 			for _, subtreeID := range subtreeIDs {
@@ -236,13 +211,11 @@ func (s *Service) Copy(ctx context.Context, in CopyInput) (*sqlcgen.File, error)
 			if err := queries.MarkFileSubtreeDeletionPending(ctx, sqlcgen.MarkFileSubtreeDeletionPendingParams{
 				UserID: in.UserID, FileID: dbtypes.UUID(conflictID),
 			}); err != nil {
-				compensate()
 				return nil, fmt.Errorf("mark replaced copy destination for deletion: %w", err)
 			}
 			if err := queries.RevokeSharesForFileSubtree(ctx, sqlcgen.RevokeSharesForFileSubtreeParams{
 				UserID: in.UserID, FileID: dbtypes.UUID(conflictID),
 			}); err != nil {
-				compensate()
 				return nil, fmt.Errorf("revoke replaced copy destination shares: %w", err)
 			}
 		}
@@ -282,36 +255,29 @@ func (s *Service) Copy(ctx context.Context, in CopyInput) (*sqlcgen.File, error)
 	}
 	encodedFiles, err := json.Marshal(fileRecords)
 	if err != nil {
-		compensate()
 		return nil, fmt.Errorf("encode copied files: %w", err)
 	}
 	insertedFiles, err := queries.InsertCopiedFiles(ctx, encodedFiles)
 	if err != nil {
-		compensate()
 		return nil, fmt.Errorf("insert copied catalog rows: %w", err)
 	}
 	if len(insertedFiles) != len(fileRecords) {
-		compensate()
 		return nil, ErrNotFound
 	}
 	if len(partRecords) > 0 {
 		encodedParts, err := json.Marshal(partRecords)
 		if err != nil {
-			compensate()
 			return nil, fmt.Errorf("encode copied file parts: %w", err)
 		}
 		insertedParts, err := queries.InsertCopiedFileParts(ctx, encodedParts)
 		if err != nil {
-			compensate()
 			return nil, fmt.Errorf("insert copied file parts: %w", err)
 		}
 		if insertedParts != int64(len(partRecords)) {
-			compensate()
 			return nil, ErrNotFound
 		}
 	}
 	if err := tx.Commit(ctx); err != nil {
-		compensate()
 		return nil, fmt.Errorf("commit file copy: %w", err)
 	}
 	s.catalog.InvalidateFiles(ctx, in.UserID, replacedIDs...)
@@ -391,11 +357,25 @@ func (s *Service) CleanTrash(ctx context.Context, userID int64) (int64, error) {
 	if userID <= 0 {
 		return 0, ErrInvalidInput
 	}
-	count, err := s.queries.MarkAllTrashedDeletionPending(ctx, userID)
-	if err != nil {
-		return 0, fmt.Errorf("mark trash deletion pending: %w", err)
+	// Snapshot only this user's trash. Never sweep unrelated pending deletions.
+	rows, err := s.queries.ListFiles(ctx, sqlcgen.ListFilesParams{
+		UserID: userID, Status: sqlcgen.FileStatusTrashed, PageSize: 1<<31 - 1,
+	})
+	if err != nil || len(rows) == 0 {
+		return 0, err
 	}
-	return count, nil
+	ids := make([]uuid.UUID, 0, len(rows))
+	for _, row := range rows {
+		id, ok := dbtypes.GoogleUUID(row.ID)
+		if !ok {
+			return 0, ErrNotFound
+		}
+		ids = append(ids, id)
+	}
+	if err := s.PurgeMany(ctx, userID, ids); err != nil {
+		return 0, err
+	}
+	return int64(len(ids)), nil
 }
 
 func (s *Service) QueuePurge(ctx context.Context, userID int64, fileID uuid.UUID) error {

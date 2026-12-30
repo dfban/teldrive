@@ -200,16 +200,13 @@ func (p *Pipeline) UploadPart(ctx context.Context, request UploadPartRequest) (*
 		return nil, p.failPart(ctx, request, claim.LeaseToken, "telegram_upload_failed", err)
 	}
 	if renewErr := pendingRenewError(renewErrors); renewErr != nil {
-		cleanupErr := p.deleteUploaded(ctx, request.UserID, stored)
-		return nil, errors.Join(renewErr, cleanupErr)
+		return nil, renewErr
 	}
 	if stored.ChannelID != channelID || stored.MessageID <= 0 || stored.Size != storedSize {
-		cleanupErr := p.deleteUploaded(ctx, request.UserID, stored)
-		return nil, p.failPart(ctx, request, claim.LeaseToken, "telegram_size_mismatch", errors.Join(ErrStoredSizeMismatch, cleanupErr))
+		return nil, p.failPart(ctx, request, claim.LeaseToken, "telegram_size_mismatch", ErrStoredSizeMismatch)
 	}
 	if err := exact.Verify(); err != nil {
-		cleanupErr := p.deleteUploaded(ctx, request.UserID, stored)
-		return nil, p.failPart(ctx, request, claim.LeaseToken, "body_size_mismatch", errors.Join(err, cleanupErr))
+		return nil, p.failPart(ctx, request, claim.LeaseToken, "body_size_mismatch", err)
 	}
 
 	var (
@@ -219,14 +216,12 @@ func (p *Pipeline) UploadPart(ctx context.Context, request UploadPartRequest) (*
 	if shouldHash {
 		blockHashes = hasher.Sum()
 		if len(blockHashes) == 0 || len(blockHashes)%treehash.DigestSize != 0 {
-			cleanupErr := p.deleteUploaded(ctx, request.UserID, stored)
-			return nil, p.failPart(ctx, request, claim.LeaseToken, "hash_generation_failed", errors.Join(ErrInvalidUpload, cleanupErr))
+			return nil, p.failPart(ctx, request, claim.LeaseToken, "hash_generation_failed", ErrInvalidUpload)
 		}
 		value := treehash.SumToHex(treehash.ComputeTreeHash(blockHashes))
 		actualChecksum = &value
 		if request.Checksum != nil && !strings.EqualFold(*request.Checksum, value) {
-			cleanupErr := p.deleteUploaded(ctx, request.UserID, stored)
-			return nil, p.failPart(ctx, request, claim.LeaseToken, "checksum_mismatch", errors.Join(ErrChecksumMismatch, cleanupErr))
+			return nil, p.failPart(ctx, request, claim.LeaseToken, "checksum_mismatch", ErrChecksumMismatch)
 		}
 	}
 
@@ -243,8 +238,7 @@ func (p *Pipeline) UploadPart(ctx context.Context, request UploadPartRequest) (*
 		BlockHashes: append([]byte(nil), blockHashes...),
 	})
 	if err != nil {
-		cleanupErr := p.deleteUploaded(ctx, request.UserID, stored)
-		return nil, errors.Join(err, cleanupErr)
+		return nil, err
 	}
 	slog.DebugContext(ctx, "upload part completed", "upload_id", request.UploadID, "part_no", request.PartNo, "channel_id", stored.ChannelID, "message_id", stored.MessageID, "stored_size", stored.Size)
 	return &UploadPartResult{Part: part}, nil
@@ -342,19 +336,6 @@ func partCleanupContext(ctx context.Context) (context.Context, context.CancelFun
 	return context.WithTimeout(context.WithoutCancel(ctx), partCleanupTimeout)
 }
 
-func (p *Pipeline) deleteUploaded(ctx context.Context, userID int64, part telegramstore.StoredPart) error {
-	if part.ChannelID == 0 || part.MessageID <= 0 {
-		return nil
-	}
-	if err := p.storage.DeleteMessages(ctx, userID, part.ChannelID, []int64{part.MessageID}); err != nil {
-		return fmt.Errorf("compensate Telegram upload: %w", err)
-	}
-	return nil
-}
-
-// partName returns the Telegram document name for a part. Uploads whose known
-// size fits in a single part keep the original file name; unknown-size uploads
-// cannot know the final part count, so they always use the numbered suffix.
 func (p *Pipeline) partName(session *sqlcgen.UploadSession, partNo int32) string {
 	if !p.config.RandomizePartNames {
 		if partNo == 1 && session.ExpectedSize > 0 && session.ExpectedSize <= session.PartSize {

@@ -159,7 +159,7 @@ func TestResolveManyAllocatesAcrossChannelCapacity(t *testing.T) {
 	}
 }
 
-func TestRolloverCompensatesDatabaseFailure(t *testing.T) {
+func TestRolloverRetainsChannelOnDatabaseFailure(t *testing.T) {
 	db := testpostgres.New(t)
 	seedChannelOwner(t, db.Pool, 1001)
 	insertChannel(t, db.Pool, 1001, 9001, true)
@@ -171,8 +171,8 @@ func TestRolloverCompensatesDatabaseFailure(t *testing.T) {
 	if _, err := svc.Resolve(context.Background(), 1001, 0); err == nil {
 		t.Fatal("expected database conflict")
 	}
-	if creator.deleteCalls() != 1 {
-		t.Fatalf("compensating deletes = %d, want 1", creator.deleteCalls())
+	if creator.deleteCalls() != 0 {
+		t.Fatalf("compensating deletes = %d, want 0", creator.deleteCalls())
 	}
 }
 

@@ -1144,12 +1144,12 @@ func (s *GotdStorage) CreateChannel(ctx context.Context, userID int64, name stri
 			if s.botProvider != nil {
 				bots, botErr := s.botProvider.ChannelBots(runCtx, userID, api)
 				if botErr != nil {
-					_, _ = api.ChannelsDeleteChannel(runCtx, channel.AsInput())
+
 					return fmt.Errorf("resolve Telegram upload bots: %w", botErr)
 				}
 				for _, bot := range bots {
 					if adminErr := setBotAdmin(runCtx, api, channel.AsInput(), bot); adminErr != nil {
-						_, _ = api.ChannelsDeleteChannel(runCtx, channel.AsInput())
+
 						return fmt.Errorf("add Telegram upload bot as channel admin: %w", adminErr)
 					}
 				}

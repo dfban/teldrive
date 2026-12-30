@@ -279,7 +279,7 @@ func TestUploadPipelineEncryptedCompatibility(t *testing.T) {
 	}
 }
 
-func TestUploadPipelineChecksumMismatchCompensates(t *testing.T) {
+func TestUploadPipelineChecksumMismatchRetainsMessage(t *testing.T) {
 	db := testpostgres.New(t)
 	seedTransferOwner(t, db.Pool, 1001, 9001)
 	catalog := uploads.NewService(db.Pool)
@@ -300,7 +300,7 @@ func TestUploadPipelineChecksumMismatchCompensates(t *testing.T) {
 	if !errors.Is(err, transfer.ErrChecksumMismatch) {
 		t.Fatalf("UploadPart() error = %v", err)
 	}
-	if len(storage.deleted) != 1 || storage.deleted[0] != 1 {
+	if len(storage.deleted) != 0 {
 		t.Fatalf("deleted messages = %#v", storage.deleted)
 	}
 	part, err := catalog.GetPart(context.Background(), 1001, uploadID, 1)
@@ -312,7 +312,7 @@ func TestUploadPipelineChecksumMismatchCompensates(t *testing.T) {
 	}
 }
 
-func TestUploadPipelineRejectsLongBodyAndCompensates(t *testing.T) {
+func TestUploadPipelineRejectsLongBodyAndRetainsMessage(t *testing.T) {
 	db := testpostgres.New(t)
 	seedTransferOwner(t, db.Pool, 1001, 9001)
 	catalog := uploads.NewService(db.Pool)
@@ -331,8 +331,8 @@ func TestUploadPipelineRejectsLongBodyAndCompensates(t *testing.T) {
 	if !errors.Is(err, transfer.ErrBodyTooLong) {
 		t.Fatalf("UploadPart() error = %v", err)
 	}
-	if len(storage.deleted) != 1 {
-		t.Fatalf("expected compensation, deleted=%#v", storage.deleted)
+	if len(storage.deleted) != 0 {
+		t.Fatalf("unexpected compensation, deleted=%#v", storage.deleted)
 	}
 }
 

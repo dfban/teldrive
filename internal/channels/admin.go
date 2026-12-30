@@ -64,31 +64,26 @@ func (s *Service) Create(ctx context.Context, userID int64, name string, selecte
 	}
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
-		s.compensateDelete(userID, remote.ID)
 		return nil, err
 	}
 	defer tx.Rollback(ctx)
 	q := s.queries.WithTx(tx)
 	if selected {
 		if err := q.ClearSelectedChannel(ctx, userID); err != nil {
-			s.compensateDelete(userID, remote.ID)
 			return nil, fmt.Errorf("clear selected channel: %w", err)
 		}
 	}
 	row, err := q.CreateChannel(ctx, sqlcgen.CreateChannelParams{ChannelID: remote.ID, UserID: userID, Name: remote.Name})
 	if err != nil {
-		s.compensateDelete(userID, remote.ID)
 		return nil, fmt.Errorf("create channel record: %w", err)
 	}
 	if selected {
 		row, err = q.SelectChannel(ctx, sqlcgen.SelectChannelParams{UserID: userID, ChannelID: remote.ID})
 		if err != nil {
-			s.compensateDelete(userID, remote.ID)
 			return nil, fmt.Errorf("select created channel: %w", err)
 		}
 	}
 	if err := tx.Commit(ctx); err != nil {
-		s.compensateDelete(userID, remote.ID)
 		return nil, fmt.Errorf("commit created channel: %w", err)
 	}
 	return row, nil

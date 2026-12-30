@@ -21,7 +21,7 @@ import (
 	"github.com/tgdrive/teldrive/v2/internal/uploads"
 )
 
-func TestCleanupSweepExpiresAndDeletesTelegramParts(t *testing.T) {
+func TestCleanupSweepExpiresAndRetainsTelegramParts(t *testing.T) {
 	db := testpostgres.New(t)
 	ctx := context.Background()
 	seedCleanupOwner(t, db.Pool)
@@ -64,10 +64,10 @@ func TestCleanupSweepExpiresAndDeletesTelegramParts(t *testing.T) {
 	if err := db.Pool.QueryRow(ctx, "SELECT count(*) FROM upload_parts WHERE upload_id = $1", uploadID).Scan(&partCount); err != nil {
 		t.Fatal(err)
 	}
-	if partCount != 0 {
+	if partCount != 1 {
 		t.Fatalf("remaining parts = %d", partCount)
 	}
-	if got := storage.deletedMessages(); len(got) != 1 || got[0] != 77 {
+	if got := storage.deletedMessages(); len(got) != 0 {
 		t.Fatalf("deleted messages = %#v", got)
 	}
 }
@@ -99,8 +99,8 @@ func TestCleanupSweepRetainsReferencesWhenTelegramFails(t *testing.T) {
 
 	storage := &cleanupStorage{deleteErr: errors.New("Telegram unavailable")}
 	worker := jobs.NewUploadCleanupWorker(db.Pool, storage)
-	if err := worker.Work(ctx, &river.Job[jobs.CleanupSweepArgs]{Args: jobs.CleanupSweepArgs{}}); err == nil {
-		t.Fatal("expected Telegram cleanup failure")
+	if err := worker.Work(ctx, &river.Job[jobs.CleanupSweepArgs]{Args: jobs.CleanupSweepArgs{}}); err != nil {
+		t.Fatal(err)
 	}
 	var count int
 	if err := db.Pool.QueryRow(ctx, "SELECT count(*) FROM upload_parts WHERE upload_id = $1", uploadID).Scan(&count); err != nil {
@@ -119,7 +119,7 @@ func TestCleanupSweepRetainsReferencesWhenTelegramFails(t *testing.T) {
 	if err := db.Pool.QueryRow(ctx, "SELECT count(*) FROM upload_parts WHERE upload_id = $1", uploadID).Scan(&count); err != nil {
 		t.Fatal(err)
 	}
-	if count != 0 {
+	if count != 1 {
 		t.Fatalf("part count after retry = %d", count)
 	}
 }
@@ -158,21 +158,21 @@ FROM sessions
 	if err := worker.Work(ctx, &river.Job[jobs.CleanupSweepArgs]{Args: jobs.CleanupSweepArgs{}}); err != nil {
 		t.Fatalf("Work() error = %v", err)
 	}
-	if got := len(storage.deletedMessages()); got != 1001 {
-		t.Fatalf("deleted messages = %d, want 1001", got)
+	if got := len(storage.deletedMessages()); got != 0 {
+		t.Fatalf("deleted messages = %d, want 0", got)
 	}
 	var remaining int
 	if err := db.Pool.QueryRow(ctx, "SELECT count(*) FROM upload_parts").Scan(&remaining); err != nil {
 		t.Fatal(err)
 	}
-	if remaining != 0 {
-		t.Fatalf("remaining upload parts = %d, want 0", remaining)
+	if remaining != 1001 {
+		t.Fatalf("remaining upload parts = %d, want 1001", remaining)
 	}
-	if got := tracer.Count("ListUploadPartsForCleanupMany"); got != 2 {
-		t.Fatalf("ListUploadPartsForCleanupMany queries = %d, want 2", got)
+	if got := tracer.Count("ListUploadPartsForCleanupMany"); got != 0 {
+		t.Fatalf("ListUploadPartsForCleanupMany queries = %d, want 0", got)
 	}
-	if got := tracer.Count("DeleteUploadPartsForCleanup"); got != 2 {
-		t.Fatalf("DeleteUploadPartsForCleanup queries = %d, want 2", got)
+	if got := tracer.Count("DeleteUploadPartsForCleanup"); got != 0 {
+		t.Fatalf("DeleteUploadPartsForCleanup queries = %d, want 0", got)
 	}
 	if got := tracer.Count("DeleteUploadPartForCleanup"); got != 0 {
 		t.Fatalf("DeleteUploadPartForCleanup queries = %d, want 0", got)

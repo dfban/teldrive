@@ -292,7 +292,7 @@ func (r *Runtime) ResetPeriodicJobs(ctx context.Context) ([]PeriodicJob, error) 
 func (r *Runtime) PeriodicJobCatalog() []PeriodicTemplate {
 	templates := []PeriodicTemplate{
 		{
-			ID: uploadCleanupPeriodicID, Label: "Upload cleanup", Description: "Remove abandoned upload sessions and temporary parts.",
+			ID: uploadCleanupPeriodicID, Label: "Upload session expiry", Description: "Mark overdue upload sessions expired. Keep Telegram messages and part references.",
 			Kind: UploadCleanupSweepKind, DefaultArgs: rawArgs(UploadCleanupSweepArgs{}),
 			DefaultQueue: CleanupQueue, DefaultPriority: 2, DefaultMaxAttempts: 3,
 			DefaultCronExpression: uploadCleanupDefaultCron, DefaultCronTimezone: maintenanceTimezone,

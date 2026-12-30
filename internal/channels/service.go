@@ -140,16 +140,6 @@ func (s *Service) ResolveMany(ctx context.Context, userID int64, count int) (cha
 	if err := queries.AcquireAdvisoryTransactionLock(ctx, advisoryLockID(userID)); err != nil {
 		return nil, fmt.Errorf("acquire channel allocation lock: %w", err)
 	}
-	created := make([]int64, 0, 1)
-	defer func() {
-		if err == nil {
-			return
-		}
-		for _, channelID := range created {
-			s.compensateDelete(userID, channelID)
-		}
-	}()
-
 	selected, selectedErr := queries.GetSelectedChannel(ctx, userID)
 	if selectedErr != nil && !errors.Is(selectedErr, pgx.ErrNoRows) {
 		return nil, fmt.Errorf("get selected channel for allocation: %w", selectedErr)
@@ -190,7 +180,7 @@ func (s *Service) ResolveMany(ctx context.Context, userID int64, count int) (cha
 		if err != nil {
 			return nil, err
 		}
-		created = append(created, selected.ChannelID)
+
 		selectedErr = nil
 	}
 	if err := tx.Commit(ctx); err != nil {
@@ -215,16 +205,16 @@ func (s *Service) createSelectedChannel(ctx context.Context, queries *sqlcgen.Qu
 		remote.Name = name
 	}
 	if err := queries.ClearSelectedChannel(ctx, userID); err != nil {
-		s.compensateDelete(userID, remote.ID)
+
 		return nil, fmt.Errorf("clear selected channel: %w", err)
 	}
 	if _, err := queries.CreateChannel(ctx, sqlcgen.CreateChannelParams{ChannelID: remote.ID, UserID: userID, Name: remote.Name}); err != nil {
-		s.compensateDelete(userID, remote.ID)
+
 		return nil, fmt.Errorf("create channel record: %w", err)
 	}
 	selected, err := queries.SelectChannel(ctx, sqlcgen.SelectChannelParams{UserID: userID, ChannelID: remote.ID})
 	if err != nil {
-		s.compensateDelete(userID, remote.ID)
+
 		return nil, fmt.Errorf("select channel record: %w", err)
 	}
 	return selected, nil
@@ -289,7 +279,7 @@ func (s *Service) rollover(ctx context.Context, userID int64) (channelID int64, 
 
 	q := lockedQueries
 	if err := q.ClearSelectedChannel(ctx, userID); err != nil {
-		s.compensateDelete(userID, remote.ID)
+
 		return 0, fmt.Errorf("clear selected channel: %w", err)
 	}
 	if _, err := q.CreateChannel(ctx, sqlcgen.CreateChannelParams{
@@ -297,27 +287,21 @@ func (s *Service) rollover(ctx context.Context, userID int64) (channelID int64, 
 		UserID:    userID,
 		Name:      remote.Name,
 	}); err != nil {
-		s.compensateDelete(userID, remote.ID)
+
 		return 0, fmt.Errorf("create channel record: %w", err)
 	}
 	if _, err := q.SelectChannel(ctx, sqlcgen.SelectChannelParams{
 		UserID:    userID,
 		ChannelID: remote.ID,
 	}); err != nil {
-		s.compensateDelete(userID, remote.ID)
+
 		return 0, fmt.Errorf("select channel record: %w", err)
 	}
 	if err := tx.Commit(ctx); err != nil {
-		s.compensateDelete(userID, remote.ID)
+
 		return 0, fmt.Errorf("commit channel rollover: %w", err)
 	}
 	return remote.ID, nil
-}
-
-func (s *Service) compensateDelete(userID, channelID int64) {
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	defer cancel()
-	_ = s.creator.Delete(ctx, userID, channelID)
 }
 
 func advisoryLockID(userID int64) int64 {

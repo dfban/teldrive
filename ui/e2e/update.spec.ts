@@ -63,8 +63,11 @@ async function installUpdateApi(
   await installPreferencesApi(page);
 }
 
-test("shows new update chip next to version and triggers update on click", async ({ page }) => {
-  let appliedPayload: unknown = null;
+test("never requests official updates in administrator settings", async ({ page }) => {
+  const requests: string[] = [];
+  page.on("request", req => {
+    if (new URL(req.url()).pathname === "/api/v1/system/update") requests.push(req.method());
+  });
   await page.setViewportSize({ width: 1280, height: 800 });
   await installUpdateApi(page, {
     updateStatus: {
@@ -76,60 +79,9 @@ test("shows new update chip next to version and triggers update on click", async
       releaseUrl: "https://github.com/tgdrive/teldrive/releases/tag/v2.5.0",
       releaseNotes: "Added cross-platform self-update.",
     },
-    onApply: (body) => {
-      appliedPayload = body;
-    },
   });
-
-  await page.goto("/settings");
-  const chipButton = page.getByRole("button", { name: "Update available: v2.5.0" });
-  await expect(chipButton).toBeVisible();
-  await expect(chipButton).toContainText("New update");
-
-  await chipButton.click();
-  await expect(page.getByRole("heading", { name: "Update available" })).toBeVisible();
-  await expect(page.getByText("Added cross-platform self-update.")).toBeVisible();
-
-  await page.getByRole("button", { name: "Update now" }).click();
-  await expect.poll(() => appliedPayload).toEqual({ version: "v2.5.0" });
-});
-
-test("hides update chip when running a non-release or up-to-date build", async ({ page }) => {
-  await page.setViewportSize({ width: 1280, height: 800 });
-  await installUpdateApi(page, {
-    updateStatus: {
-      currentVersion: "dev",
-      latestVersion: "v2.5.0",
-      updateAvailable: false,
-      canSelfUpdate: false,
-      blockReason: "dev_build",
-      platform: "linux/amd64",
-    },
-  });
-
   await page.goto("/settings");
   await expect(page.getByRole("heading", { name: "Account", exact: true })).toBeVisible();
   await expect(page.getByText("New update")).toBeHidden();
-});
-
-test("shows container instructions without install button when self-update is blocked", async ({
-  page,
-}) => {
-  await page.setViewportSize({ width: 1280, height: 800 });
-  await installUpdateApi(page, {
-    updateStatus: {
-      currentVersion: "v2.4.0",
-      latestVersion: "v2.5.0",
-      updateAvailable: true,
-      canSelfUpdate: false,
-      blockReason: "container",
-      platform: "linux/arm64",
-      releaseUrl: "https://github.com/tgdrive/teldrive/releases/tag/v2.5.0",
-    },
-  });
-
-  await page.goto("/settings");
-  await page.getByRole("button", { name: "Update available: v2.5.0" }).click();
-  await expect(page.getByText(/Running inside a container/i)).toBeVisible();
-  await expect(page.getByRole("button", { name: "Update now" })).toBeHidden();
+  expect(requests).toEqual([]);
 });

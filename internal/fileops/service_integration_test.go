@@ -87,7 +87,7 @@ FROM children`, sourceID); err != nil {
 	}
 }
 
-func TestCleanTrashMarksAllUserTrashDeletionPending(t *testing.T) {
+func TestCleanTrashPurgesOnlyRequestingUsersTrash(t *testing.T) {
 	db := testpostgres.New(t)
 	ctx := context.Background()
 	if _, err := db.Pool.Exec(ctx, "INSERT INTO users (user_id) VALUES (1001), (1002)"); err != nil {
@@ -113,6 +113,10 @@ VALUES
 		t.Fatal(err)
 	}
 	count, err := service.CleanTrash(ctx, 1001)
+	var remaining int
+	if queryErr := db.Pool.QueryRow(ctx, "SELECT count(*) FROM files WHERE id IN ($1,$2)", trashedA, trashedB).Scan(&remaining); queryErr != nil || remaining != 0 {
+		t.Fatalf("remaining=%d: %v", remaining, queryErr)
+	}
 	if err != nil {
 		t.Fatalf("CleanTrash() error = %v", err)
 	}
@@ -123,8 +127,7 @@ VALUES
 		id   uuid.UUID
 		want string
 	}{
-		{trashedA, "deletion_pending"},
-		{trashedB, "deletion_pending"},
+
 		{active, "active"},
 		{otherUser, "trashed"},
 	} {
@@ -418,7 +421,7 @@ FROM children`, rootID); err != nil {
 	}
 }
 
-func TestCopyCompensatesPartialTelegramSuccess(t *testing.T) {
+func TestCopyRetainsPartialTelegramSuccess(t *testing.T) {
 	db := testpostgres.New(t)
 	ctx := context.Background()
 	if _, err := db.Pool.Exec(ctx, "INSERT INTO users (user_id) VALUES (1001)"); err != nil {
@@ -454,8 +457,8 @@ VALUES
 	if _, err := service.Copy(ctx, CopyInput{UserID: 1001, FileID: sourceID, Name: &name}); err == nil {
 		t.Fatal("expected second Telegram copy to fail")
 	}
-	if got := storage.message(201); got != nil {
-		t.Fatalf("compensated Telegram message survived: %q", got)
+	if got := storage.message(201); got == nil {
+		t.Fatalf("expected retained Telegram message: %q", got)
 	}
 	if got := storage.message(41); !bytes.Equal(got, []byte("part")) {
 		t.Fatalf("source message was changed: %q", got)

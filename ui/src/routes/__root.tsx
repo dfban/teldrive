@@ -44,7 +44,6 @@ import { $api } from "../api/client";
 import { isUnauthorized, userMessage } from "../api/errors";
 import { currentUserQueryOptions } from "../auth/queries";
 import { UploadShelf } from "../components/upload-shelf";
-import { UpdateChip } from "../components/update-chip";
 import { preferencesQueryOptions } from "../lib/preferences";
 import { getQueryClient } from "../lib/queryClient";
 
@@ -87,7 +86,6 @@ function Sidebar({
   });
   const { data: user } = useQuery(currentUserQueryOptions());
   const versionLabel = import.meta.env.VITE_APP_VERSION;
-  const canManageSystem = Boolean(user?.capabilities.includes("system.maintenance"));
   const logout = $api.useMutation("post", "/v1/auth/cookie/logout");
   const visibleMainNav = mainNav.filter(
     (item) => !("capability" in item) || Boolean(user?.capabilities.includes(item.capability)),
@@ -266,7 +264,6 @@ function Sidebar({
             <p className="truncate text-xs text-muted" title={versionLabel}>
               {versionLabel}
             </p>
-            <UpdateChip canManage={canManageSystem} />
           </div>
         )}
       </div>

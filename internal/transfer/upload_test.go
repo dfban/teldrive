@@ -139,26 +139,6 @@ func TestChecksumMatches(t *testing.T) {
 	}
 }
 
-func TestDeleteUploadedCompensation(t *testing.T) {
-	t.Parallel()
-	storage := &deleteStorage{}
-	pipeline := &Pipeline{storage: storage}
-	if err := pipeline.deleteUploaded(context.Background(), 1, telegramstore.StoredPart{}); err != nil {
-		t.Fatalf("empty part deletion error = %v", err)
-	}
-	part := telegramstore.StoredPart{ChannelID: 9, MessageID: 7}
-	if err := pipeline.deleteUploaded(context.Background(), 1, part); err != nil {
-		t.Fatalf("deleteUploaded() error = %v", err)
-	}
-	if len(storage.deleted) != 1 || storage.deleted[0] != 7 {
-		t.Fatalf("deleted messages = %#v", storage.deleted)
-	}
-	storage.err = errors.New("delete failed")
-	if err := pipeline.deleteUploaded(context.Background(), 1, part); err == nil {
-		t.Fatal("expected compensation error")
-	}
-}
-
 func TestFailPartDetachesCleanupFromCanceledRequest(t *testing.T) {
 	t.Parallel()
 	ctx, cancel := context.WithCancel(context.Background())
@@ -323,32 +303,6 @@ func (c *cleanupCatalog) FailPart(ctx context.Context, _ uploads.FailPartInput) 
 	_, c.hadDeadline = ctx.Deadline()
 	return &sqlcgen.UploadPart{}, nil
 }
-
-type deleteStorage struct {
-	deleted []int64
-	err     error
-}
-
-func (*deleteStorage) Upload(context.Context, telegramstore.UploadRequest) (telegramstore.StoredPart, error) {
-	return telegramstore.StoredPart{}, errors.New("not used")
-}
-func (*deleteStorage) OpenRange(context.Context, telegramstore.RangeRequest) (io.ReadCloser, error) {
-	return nil, errors.New("not used")
-}
-func (s *deleteStorage) DeleteMessages(_ context.Context, _ int64, _ int64, ids []int64) error {
-	if s.err != nil {
-		return s.err
-	}
-	s.deleted = append(s.deleted, ids...)
-	return nil
-}
-func (*deleteStorage) CopyPart(context.Context, int64, int64, int64, int64) (telegramstore.StoredPart, error) {
-	return telegramstore.StoredPart{}, errors.New("not implemented")
-}
-func (*deleteStorage) CreateChannel(context.Context, int64, string) (telegramstore.Channel, error) {
-	return telegramstore.Channel{}, errors.New("not used")
-}
-func (*deleteStorage) DeleteChannel(context.Context, int64, int64) error { return nil }
 
 func TestNormalizeOptionalChecksum(t *testing.T) {
 	t.Parallel()

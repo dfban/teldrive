@@ -27,7 +27,6 @@ var (
 )
 
 func main() {
-	updater.CleanupStaleBackup()
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	if err := newRootCommand().ExecuteContext(ctx); err != nil {
@@ -43,7 +42,7 @@ func newRootCommand() *cobra.Command {
 		SilenceUsage:  true,
 		SilenceErrors: true,
 	}
-	root.AddCommand(newRunCommand(), newCheckCommand(), newMigrateCommand(), newVersionCommand(), newUpdateCommand(), newBackfillPartSizesCommand())
+	root.AddCommand(newRunCommand(), newCheckCommand(), newMigrateCommand(), newVersionCommand(), newBackfillPartSizesCommand())
 	return root
 }
 

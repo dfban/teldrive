@@ -3,9 +3,6 @@ package jobs
 import (
 	"context"
 	"errors"
-	"fmt"
-	"maps"
-	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -13,7 +10,6 @@ import (
 	"github.com/riverqueue/river"
 
 	"github.com/tgdrive/teldrive/v2/internal/db/sqlcgen"
-	"github.com/tgdrive/teldrive/v2/internal/dbtypes"
 )
 
 const (
@@ -51,31 +47,7 @@ func (w *PendingFilePurgeWorker) Timeout(*river.Job[PurgeSweepArgs]) time.Durati
 	return 2 * time.Hour
 }
 
-func (w *PendingFilePurgeWorker) Work(ctx context.Context, job *river.Job[PurgeSweepArgs]) error {
-	if w == nil || w.pool == nil || w.service == nil {
-		return ErrPurgeNotConfigured
-	}
-	for {
-		rows, err := w.queries.ListDeletionPendingRoots(ctx)
-		if err != nil {
-			return fmt.Errorf("list deletion-pending roots: %w", err)
-		}
-		if len(rows) == 0 {
-			return nil
-		}
-		byUser := make(map[int64][]uuid.UUID)
-		for _, item := range rows {
-			fileID, ok := dbtypes.GoogleUUID(item.FileID)
-			if !ok {
-				return fmt.Errorf("list deletion-pending roots: invalid file ID")
-			}
-			byUser[item.UserID] = append(byUser[item.UserID], fileID)
-		}
-		userIDs := slices.Sorted(maps.Keys(byUser))
-		for _, userID := range userIDs {
-			if err := w.service.PurgeMany(ctx, userID, byUser[userID]); err != nil {
-				return fmt.Errorf("retry deletion-pending files for user %d: %w", userID, err)
-			}
-		}
-	}
+// Existing databases may still enqueue this job. Only explicit API requests can purge files.
+func (w *PendingFilePurgeWorker) Work(context.Context, *river.Job[PurgeSweepArgs]) error {
+	return nil
 }

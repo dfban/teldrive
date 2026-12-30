@@ -4,7 +4,6 @@ package jobs_test
 
 import (
 	"context"
-	"errors"
 	"testing"
 	"time"
 
@@ -15,7 +14,7 @@ import (
 	testpostgres "github.com/tgdrive/teldrive/v2/internal/testutil/postgres"
 )
 
-func TestTrashCleanupWorkerPurgesOnlyExpiredTrashedRoots(t *testing.T) {
+func TestTrashCleanupWorkerPreservesExpiredTrashedRoots(t *testing.T) {
 	db := testpostgres.New(t)
 	ctx := context.Background()
 	if _, err := db.Pool.Exec(ctx, "INSERT INTO users (user_id) VALUES (1001)"); err != nil {
@@ -48,7 +47,7 @@ VALUES
 		t.Fatalf("Work() error = %v", err)
 	}
 	calls := service.callsSnapshot()
-	if len(calls) != 1 || calls[0].userID != 1001 || calls[0].fileID != expiredRootID {
+	if len(calls) != 0 {
 		t.Fatalf("purge calls = %#v", calls)
 	}
 
@@ -64,20 +63,20 @@ VALUES
 	}
 }
 
-func TestTrashCleanupWorkerRejectsInvalidRetention(t *testing.T) {
+func TestTrashCleanupWorkerIgnoresRetention(t *testing.T) {
 	db := testpostgres.New(t)
 	ctx := context.Background()
 	worker := jobs.NewTrashCleanupWorker(db.Pool, &recordingPurgeService{})
 	job := &river.Job[jobs.TrashCleanupSweepArgs]{Args: jobs.TrashCleanupSweepArgs{Retention: "not-a-duration"}}
-	if err := worker.Work(ctx, job); err == nil {
-		t.Fatal("Work() error = nil, want invalid retention")
+	if err := worker.Work(ctx, job); err != nil {
+		t.Fatal(err)
 	}
-	if err := jobs.NewTrashCleanupWorker(db.Pool, nil).Work(ctx, job); !errors.Is(err, jobs.ErrTrashCleanupNotConfigured) {
+	if err := jobs.NewTrashCleanupWorker(db.Pool, nil).Work(ctx, job); err != nil {
 		t.Fatalf("nil service error = %v", err)
 	}
 }
 
-func TestTrashCleanupWorkerDrainsMultiplePages(t *testing.T) {
+func TestTrashCleanupWorkerPreservesMultiplePages(t *testing.T) {
 	db := testpostgres.New(t)
 	ctx := context.Background()
 	if _, err := db.Pool.Exec(ctx, "INSERT INTO users (user_id) VALUES (1001)"); err != nil {
@@ -100,15 +99,12 @@ FROM generate_series(1, 1001) AS value
 	if err := worker.Work(ctx, job); err != nil {
 		t.Fatalf("Work() error = %v", err)
 	}
-	if calls := service.callsSnapshot(); len(calls) != 1001 {
-		t.Fatalf("purge calls = %d, want 1001", len(calls))
-	}
-	if batches := service.batchesSnapshot(); len(batches) != 2 || batches[0] != 1000 || batches[1] != 1 {
-		t.Fatalf("purge batches = %v, want [1000 1]", batches)
+	if len(service.callsSnapshot()) != 0 || len(service.batchesSnapshot()) != 0 {
+		t.Fatal("automatic purge attempted")
 	}
 }
 
-func TestRuntimePersistsTrashCleanupPeriodicJob(t *testing.T) {
+func TestRuntimeDoesNotScheduleDeletion(t *testing.T) {
 	db := testpostgres.New(t)
 	ctx := context.Background()
 	runtime, err := jobs.NewRuntime(db.Pool, &cleanupStorage{}, &recordingPurgeService{})
@@ -129,19 +125,8 @@ func TestRuntimePersistsTrashCleanupPeriodicJob(t *testing.T) {
 		t.Fatalf("ListPeriodicJobs() error = %v", err)
 	}
 	for _, job := range periodicJobs {
-		if job.Kind != jobs.TrashCleanupSweepKind {
-			continue
+		if job.Kind == jobs.TrashCleanupSweepKind || job.Kind == jobs.PurgeSweepKind {
+			t.Fatalf("unexpected deletion schedule: %s", job.Kind)
 		}
-		if job.Schedule.CronExpression != "@every 12h" {
-			t.Fatalf("trash cleanup schedule = %q", job.Schedule.CronExpression)
-		}
-		if got := string(job.Args["retention"]); got != `"720h"` {
-			t.Fatalf("trash cleanup retention = %s", got)
-		}
-		if len(job.Args) != 1 {
-			t.Fatalf("trash cleanup args = %#v", job.Args)
-		}
-		return
 	}
-	t.Fatal("trash cleanup periodic job not found")
 }

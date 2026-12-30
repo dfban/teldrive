@@ -247,11 +247,8 @@ func New(ctx context.Context, cfg config.Config, dependencies Dependencies) (*Ap
 		ConfigureJobs(jobRuntime)
 	handler.UploadEncryptionRequired = cfg.Uploads.EncryptionRequired
 	handler.Images = imageService
-	updaterService := dependencies.Updater
-	if updaterService == nil {
-		updaterService = updater.NewService(updater.Config{CurrentVersion: dependencies.Version})
-	}
-	handler.Updater = updaterService
+	// Only explicitly injected services may check for updates.
+	handler.Updater = dependencies.Updater
 	httpServer, err := api.NewServer(handler, api.NewSecurity(authenticator, eventService).WithPublicFileContent(cfg.Security.PublicFileContent))
 	if err != nil {
 		return nil, fmt.Errorf("create generated HTTP server: %w", err)

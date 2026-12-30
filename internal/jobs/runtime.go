@@ -172,7 +172,7 @@ func newRuntimeWithSchema(pool *pgxpool.Pool, storage telegramstore.Storage, sch
 	}
 	return &Runtime{
 		client: client, pool: pool, schema: schema,
-		purgeEnabled: purgeService != nil, orphanCleanupEnabled: false, botProvisionEnabled: botProvisionEnabled, uploadEnabled: uploadEnabled,
+		purgeEnabled: false, orphanCleanupEnabled: false, botProvisionEnabled: botProvisionEnabled, uploadEnabled: uploadEnabled,
 	}, nil
 }
 
