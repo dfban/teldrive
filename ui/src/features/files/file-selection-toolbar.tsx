@@ -12,6 +12,7 @@ import CutIcon from "~icons/gravity-ui/scissors";
 import TrashIcon from "~icons/gravity-ui/trash-bin";
 import CloseIcon from "~icons/gravity-ui/xmark";
 import type { FileEntry } from "../../api/types";
+import { ForwardChannel } from "./forward-channel";
 
 export function SelectionActionButton(
   props: ComponentProps<typeof Button> & { "aria-label": string },
@@ -68,6 +69,7 @@ export function FileSelectionToolbar({
         <span className="shrink-0 rounded-full bg-accent/10 px-3 py-2 text-sm font-medium text-accent">
           {t("selection.count", { count: selectedCount })}
         </span>
+        {selectedOnlyFiles && onDownload && <ForwardChannel files={selectedFiles} pending={pending} />}
         {onCut ? (
           <SelectionActionButton
             isIconOnly

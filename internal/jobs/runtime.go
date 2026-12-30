@@ -116,8 +116,8 @@ func newRuntimeWithSchema(pool *pgxpool.Pool, storage telegramstore.Storage, sch
 			return nil, fmt.Errorf("register trash cleanup worker: %w", err)
 		}
 	}
-	lister, orphanCleanupEnabled := storage.(telegramstore.DocumentMessageLister)
-	if orphanCleanupEnabled {
+	lister, supportsListing := storage.(telegramstore.DocumentMessageLister)
+	if supportsListing {
 		minimumAge := 7 * 24 * time.Hour
 		if uploadSessionTTL > 0 {
 			minimumAge = uploadSessionTTL
@@ -172,7 +172,7 @@ func newRuntimeWithSchema(pool *pgxpool.Pool, storage telegramstore.Storage, sch
 	}
 	return &Runtime{
 		client: client, pool: pool, schema: schema,
-		purgeEnabled: purgeService != nil, orphanCleanupEnabled: orphanCleanupEnabled, botProvisionEnabled: botProvisionEnabled, uploadEnabled: uploadEnabled,
+		purgeEnabled: purgeService != nil, orphanCleanupEnabled: false, botProvisionEnabled: botProvisionEnabled, uploadEnabled: uploadEnabled,
 	}, nil
 }
 

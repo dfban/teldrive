@@ -878,6 +878,31 @@ test("React Aria file selection supports replacement, ranges, select all, and es
   await expect(page.getByText(/selected$/)).toBeHidden();
 });
 
+test("forward selected files to a chosen Telegram channel", async ({ page, isMobile }) => {
+  test.skip(isMobile, "Uses desktop multi-selection");
+  const sent: string[] = [];
+  await page.route("**/api/v1/forward-channel", async route => {
+    if (route.request().method() === "GET") {
+      return route.fulfill({ json: [{ ID: 99, Name: "Target" }] });
+    }
+    const payload = route.request().postDataJSON();
+    expect(payload.channelId).toBe(99);
+    expect(payload.fileIds).toHaveLength(2);
+    sent.push(...payload.fileIds);
+    await route.fulfill({ json: { sent: 2, total: 2 } });
+  });
+  await page.goto("/files");
+  await page.getByRole("row", { name: /alpha\.txt/ }).click();
+  await page.getByRole("row", { name: /beta\.txt/ }).click({ modifiers: ["Control"] });
+  await page.getByRole("button", { name: "채널로 전달" }).click();
+  const dialog = page.getByRole("dialog", { name: "채널로 전달" });
+  await expect(dialog.getByText("전달하기")).toBeDisabled();
+  await dialog.getByRole("combobox").selectOption("99");
+  await dialog.getByText("전달하기").click();
+  await expect(dialog.getByRole("status")).toHaveText("2개 파일 전달 완료");
+  expect(sent.sort()).toEqual([alphaId, betaId]);
+});
+
 test("selection action tooltips label every button on hover and keyboard focus", async ({
   page,
   isMobile,
@@ -888,6 +913,7 @@ test("selection action tooltips label every button on hover and keyboard focus",
 
   const toolbar = page.getByRole("group", { name: "Selected file actions" });
   const labels = [
+    "채널로 전달",
     "Cut",
     "Copy",
     "Bookmark",

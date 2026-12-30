@@ -17,7 +17,7 @@ import (
 	testpostgres "github.com/tgdrive/teldrive/v2/internal/testutil/postgres"
 )
 
-func TestOrphanCleanupDeletesOnlyExpiredUnreferencedDocuments(t *testing.T) {
+func TestOrphanCleanupDisabled(t *testing.T) {
 	db := testpostgres.New(t)
 	ctx := context.Background()
 	seedCleanupOwner(t, db.Pool)
@@ -50,14 +50,10 @@ VALUES ($1, 1, 9001, 99)`, brokenID.String()); err != nil {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var template jobs.PeriodicTemplate
 	for _, candidate := range runtime.PeriodicJobCatalog() {
 		if candidate.Kind == jobs.OrphanCleanupKind {
-			template = candidate
+			t.Fatal("orphan cleanup must not be offered")
 		}
-	}
-	if template.DefaultCronExpression != "@every 336h" || template.DefaultMaxAttempts != 3 || len(template.DefaultTags) != 0 {
-		t.Fatalf("orphan cleanup template = %#v", template)
 	}
 	if err := runtime.Start(ctx); err != nil {
 		t.Fatalf("Start() error = %v", err)
@@ -71,20 +67,10 @@ VALUES ($1, 1, 9001, 99)`, brokenID.String()); err != nil {
 	if err != nil {
 		t.Fatalf("ListPeriodicJobs() error = %v", err)
 	}
-	found := false
 	for _, periodicJob := range periodicJobs {
 		if periodicJob.Kind == jobs.OrphanCleanupKind {
-			found = true
-			if periodicJob.Schedule.CronExpression != "@every 336h" {
-				t.Fatalf("orphan cleanup schedule = %q", periodicJob.Schedule.CronExpression)
-			}
-			if len(periodicJob.Args) != 0 {
-				t.Fatalf("orphan cleanup args = %#v", periodicJob.Args)
-			}
+			t.Fatal("orphan cleanup must not be scheduled")
 		}
-	}
-	if !found {
-		t.Fatal("orphan cleanup periodic job not persisted")
 	}
 	worker := jobs.NewOrphanedTelegramPartsCleanupWorker(db.Pool, storage, storage, 7*24*time.Hour)
 	if got := worker.Timeout(nil); got != 4*time.Hour {
@@ -93,16 +79,8 @@ VALUES ($1, 1, 9001, 99)`, brokenID.String()); err != nil {
 	if err := worker.Work(ctx, &river.Job[jobs.OrphanCleanupArgs]{Args: jobs.OrphanCleanupArgs{}}); err != nil {
 		t.Fatal(err)
 	}
-	if len(storage.deleted) != 1 || storage.deleted[0] != 10 {
-		t.Fatalf("deleted messages = %v, want [10]", storage.deleted)
-	}
-	for _, id := range storage.deleted {
-		if id == 99 {
-			t.Fatalf("deleted messages = %v, must not delete referenced message 99", storage.deleted)
-		}
-	}
-	if len(storage.limits) != 1 || storage.limits[0] != 100 {
-		t.Fatalf("Telegram page limits = %v, want [100]", storage.limits)
+	if len(storage.deleted) != 0 || len(storage.limits) != 0 {
+		t.Fatalf("unexpected Telegram access: deleted %v, limits %v", storage.deleted, storage.limits)
 	}
 }
 
@@ -140,7 +118,6 @@ func (*orphanStorage) DeleteChannel(context.Context, int64, int64) error {
 	return errors.New("not used")
 }
 
-
 func TestOrphanCleanupSkipsDeletedChannel(t *testing.T) {
 	db := testpostgres.New(t)
 	ctx := context.Background()
@@ -158,7 +135,7 @@ func TestOrphanCleanupSkipsDeletedChannel(t *testing.T) {
 	if err := worker.Work(ctx, &river.Job[jobs.OrphanCleanupArgs]{Args: jobs.OrphanCleanupArgs{}}); err != nil {
 		t.Fatalf("Work() error = %v, want nil when one channel is deleted", err)
 	}
-	if len(storage.deleted) != 1 || storage.deleted[0] != 10 {
-		t.Fatalf("deleted messages = %v, want [10]", storage.deleted)
+	if len(storage.deleted) != 0 || len(storage.limits) != 0 {
+		t.Fatalf("unexpected Telegram access: deleted %v, limits %v", storage.deleted, storage.limits)
 	}
 }

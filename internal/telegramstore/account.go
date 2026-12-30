@@ -43,6 +43,22 @@ func NewGotdAccount(runner Runner) (*GotdAccount, error) {
 }
 
 func (a *GotdAccount) DiscoverChannels(ctx context.Context, userID int64) ([]DiscoveredChannel, error) {
+	return a.discoverChannels(ctx, userID, false)
+}
+
+func (a *GotdAccount) ForwardTargets(ctx context.Context, userID int64) ([]DiscoveredChannel, error) {
+	return a.discoverChannels(ctx, userID, true)
+}
+
+func canPost(channel *tg.Channel) bool {
+	if !isBroadcastChannel(channel) || channel.Left {
+		return false
+	}
+	rights, ok := channel.GetAdminRights()
+	return channel.Creator || (ok && rights.PostMessages)
+}
+
+func (a *GotdAccount) discoverChannels(ctx context.Context, userID int64, forwarding bool) ([]DiscoveredChannel, error) {
 	if a == nil || a.runner == nil || userID <= 0 {
 		return nil, ErrInvalidRequest
 	}
@@ -60,7 +76,7 @@ func (a *GotdAccount) DiscoverChannels(ctx context.Context, userID int64) ([]Dis
 				continue
 			}
 			rights, hasRights := channel.GetAdminRights()
-			if !channel.Creator && (!hasRights || !rights.AddAdmins) {
+			if forwarding && !canPost(channel) || !forwarding && !channel.Creator && (!hasRights || !rights.AddAdmins) {
 				continue
 			}
 			channels[channel.ID] = DiscoveredChannel{ID: channel.ID, Name: channel.Title}
