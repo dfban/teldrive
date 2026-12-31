@@ -1,6 +1,35 @@
 import { expect, type Route, test } from "@playwright/test";
 import { installPreferencesApi } from "./fixtures/preferences";
 
+test("QR login renews an expired token and polls the new flow", async ({ page }) => {
+  let starts = 0;
+  const polls: string[] = [];
+  const ids = ["11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222"];
+  await page.route("**/api/v1/**", async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith("/qr/start")) {
+      const flowId = ids[starts++];
+      return route.fulfill({ status: 201, json: {
+        flowId, state: "pending", qrUrl: "tg://login?token=" + starts,
+        expiresAt: new Date(Date.now() + 600000).toISOString(),
+      } });
+    }
+    if (path.endsWith("/qr/poll")) {
+      const { flowId } = route.request().postDataJSON();
+      polls.push(flowId);
+      if (flowId === ids[0]) return route.fulfill({
+        status: 410, json: { error: { code: "login_expired", message: "Expired" } },
+      });
+      return route.fulfill({ status: 202, json: { flowId, state: "password_required" } });
+    }
+    return route.fulfill({ status: 401, json: { error: { code: "unauthorized", message: "Sign in" } } });
+  });
+  await page.goto("/login");
+  await page.getByRole("tab", { name: "QR code", exact: true }).click();
+  await expect.poll(() => polls, { timeout: 16000 }).toEqual(ids);
+  expect(starts).toBe(2);
+});
+
 test("QR login serializes slow polls and completes two-step password verification", async ({
   page,
 }) => {

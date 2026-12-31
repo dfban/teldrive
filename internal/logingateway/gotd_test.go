@@ -6,7 +6,20 @@ import (
 	"testing"
 
 	"github.com/gotd/td/tg"
+	"github.com/gotd/td/tgerr"
+	"github.com/tgdrive/teldrive/v2/internal/authn"
 )
+
+func TestExpiredQRImport(t *testing.T) {
+	_, err := importMigratedQRToken(context.Background(), 5, []byte("expired"),
+		func(context.Context, int) error { return nil },
+		func(context.Context, []byte) (tg.AuthLoginTokenClass, error) {
+			return nil, tgerr.New(400, "AUTH_TOKEN_EXPIRED")
+		})
+	if !errors.Is(err, authn.ErrQRTokenExpired) {
+		t.Fatalf("expected QR expiry, got %v", err)
+	}
+}
 
 func TestImportMigratedQRTokenUsesReturnedToken(t *testing.T) {
 	t.Parallel()

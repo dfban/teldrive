@@ -7,6 +7,7 @@ import (
 )
 
 var (
+	ErrQRTokenExpired    = errors.New("Telegram QR login token expired")
 	ErrCodeInvalid       = errors.New("Telegram login code is invalid")
 	ErrPasswordRequired  = errors.New("Telegram two-step password is required")
 	ErrPasswordInvalid   = errors.New("Telegram two-step password is invalid")

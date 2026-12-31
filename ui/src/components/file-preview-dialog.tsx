@@ -78,9 +78,13 @@ export function FilePreviewDialog(props: {
 function FilePreviewContent({
   file,
   source,
+  files,
+  onNavigate,
   onOpenChange,
 }: {
   file?: FileEntry;
+  files?: FileEntry[];
+  onNavigate?: (file: FileEntry) => void;
   /** Where to load and download the file from; defaults to the signed-in file endpoints. */
   source?: FilePreviewSource;
   onOpenChange: (open: boolean) => void;
@@ -93,6 +97,38 @@ function FilePreviewContent({
   const downloadUrl = file ? (source?.downloadUrl ?? fileContentUrl(file, true)) : "";
   const kind = file ? viewerKind(file) : undefined;
   const isReader = kind === "pdf" || kind === "ebook";
+  useEffect(() => {
+    if (kind !== "image" || !files || !onNavigate) return;
+    function navigateImage(event: KeyboardEvent) {
+      if (
+        event.defaultPrevented ||
+        event.altKey ||
+        event.ctrlKey ||
+        event.metaKey ||
+        event.shiftKey ||
+        (event.key !== "ArrowLeft" && event.key !== "ArrowRight") ||
+        (event.target instanceof Element &&
+          event.target.closest(
+            "input,textarea,select,[contenteditable=true],[role=slider],[role=menu]",
+          ))
+      )
+        return;
+      const index = files!.findIndex((entry) => entry.id === file?.id);
+      if (index < 0) return;
+      event.preventDefault();
+      event.stopPropagation();
+      const step = event.key === "ArrowLeft" ? -1 : 1;
+      for (let i = index + step; i >= 0 && i < files!.length; i += step) {
+        const entry = files![i];
+        if (entry.kind === "file" && entry.status === "active" && viewerKind(entry) === "image") {
+          onNavigate?.(entry);
+          break;
+        }
+      }
+    }
+    window.addEventListener("keydown", navigateImage, true);
+    return () => window.removeEventListener("keydown", navigateImage, true);
+  }, [kind, file?.id, files, onNavigate]);
   useEffect(() => {
     if (kind !== "text" || expanded) return;
     function handleEscape(event: KeyboardEvent) {

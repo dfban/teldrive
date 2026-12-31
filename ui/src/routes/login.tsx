@@ -7,7 +7,7 @@ import PhoneIcon from "~icons/gravity-ui/person";
 import QrIcon from "~icons/gravity-ui/qr-code";
 import ShieldIcon from "~icons/gravity-ui/shield-check";
 import { $api } from "@/api/client";
-import { userMessage } from "@/api/errors";
+import { ApiError, userMessage } from "@/api/errors";
 import { newIdempotencyKey } from "@/features/shared/idempotency";
 import { useAppLocale } from "@/lib/locale";
 import { useTimeOnlyFormatter } from "@/lib/format";
@@ -52,6 +52,8 @@ function LoginPage() {
   const [password, setPassword] = useState("");
   const [qrUrl, setQrUrl] = useState("");
   const [qrExpiry, setQrExpiry] = useState("");
+  const [qrAttempt, setQrAttempt] = useState(0);
+  const [qrStopped, setQrStopped] = useState(false);
 
   const startPhone = $api.useMutation("post", "/v1/auth/telegram/start");
   const verifyCode = $api.useMutation("post", "/v1/auth/cookie/telegram/verify-code");
@@ -100,10 +102,28 @@ function LoginPage() {
   };
 
   useEffect(() => {
-    if (method !== "qr") return;
+    if (method !== "qr" || qrStopped) return;
     let active = true;
     let polling = false;
     let timer = 0;
+    let retryTimer = 0;
+    const handleFailure = (error: unknown) => {
+      if (!active) return;
+      window.clearInterval(timer);
+      setQrUrl("");
+      setQrExpiry("");
+      if (error instanceof ApiError && error.status === 410 && qrAttempt < 3) {
+        retryTimer = window.setTimeout(
+          () => {
+            if (active) setQrAttempt((n) => n + 1);
+          },
+          1000 * (qrAttempt + 1),
+        );
+        return;
+      }
+      setQrStopped(true);
+      toast.error(t("login.qrStopped"), { description: userMessage(error) });
+    };
     void startQr
       .mutateAsync({ params: { header: { "Idempotency-Key": newIdempotencyKey() } } })
       .then((result) => {
@@ -138,23 +158,19 @@ function LoginPage() {
             if (state.qrUrl) setQrUrl(state.qrUrl);
             if (state.qrExpiresAt) setQrExpiry(state.qrExpiresAt);
           } catch (error) {
-            if (!active) return;
-            active = false;
-            window.clearInterval(timer);
-            toast.error(t("login.qrStopped"), { description: userMessage(error) });
+            handleFailure(error);
           } finally {
             polling = false;
           }
         }, 2500);
       })
-      .catch((error) => {
-        if (active) toast.error(t("login.qrFailed"), { description: userMessage(error) });
-      });
+      .catch(handleFailure);
     return () => {
       active = false;
       window.clearInterval(timer);
+      window.clearTimeout(retryTimer);
     };
-  }, [method]);
+  }, [method, qrAttempt, qrStopped]);
 
   return (
     <main className="grid min-h-dvh bg-background text-foreground lg:grid-cols-[minmax(0,1.1fr)_minmax(24rem,0.9fr)]">
@@ -180,6 +196,10 @@ function LoginPage() {
             <Tabs
               selectedKey={method}
               onSelectionChange={(key) => {
+                setQrUrl("");
+                setQrExpiry("");
+                setQrAttempt(0);
+                setQrStopped(false);
                 setMethod(key as "phone" | "qr");
                 setStep("phone");
               }}
@@ -257,7 +277,16 @@ function LoginPage() {
               </Tabs.Panel>
               <Tabs.Panel id="qr" className="space-y-4 pt-4">
                 <div className="grid min-h-72 place-items-center rounded-xl border border-border bg-white p-5 text-black">
-                  {qrUrl ? (
+                  {qrStopped ? (
+                    <Button
+                      onPress={() => {
+                        setQrStopped(false);
+                        setQrAttempt(0);
+                      }}
+                    >
+                      {t("login.startAgain")}
+                    </Button>
+                  ) : qrUrl ? (
                     <QRCodeSVG value={qrUrl} size={220} aria-label={t("login.qrAria")} />
                   ) : (
                     <Spinner size="lg" />

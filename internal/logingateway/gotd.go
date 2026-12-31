@@ -152,6 +152,9 @@ func (g *GotdTelegramLogin) exportQR(ctx context.Context, client *telegram.Clien
 	result, err := client.API().AuthExportLoginToken(ctx, &tg.AuthExportLoginTokenRequest{
 		APIID: appID, APIHash: appHash,
 	})
+	if tgerr.Is(err, "AUTH_TOKEN_EXPIRED") {
+		return qrExportResult{}, authn.ErrQRTokenExpired
+	}
 	if tgerr.Is(err, "SESSION_PASSWORD_NEEDED") || errors.Is(err, auth.ErrPasswordAuthNeeded) {
 		return qrExportResult{PasswordRequired: true}, nil
 	}
@@ -210,6 +213,9 @@ func importMigratedQRToken(
 		return nil, fmt.Errorf("migrate: %w", err)
 	}
 	result, err := importToken(ctx, token)
+	if tgerr.Is(err, "AUTH_TOKEN_EXPIRED") {
+		return nil, authn.ErrQRTokenExpired
+	}
 	if err != nil {
 		return nil, fmt.Errorf("import: %w", err)
 	}

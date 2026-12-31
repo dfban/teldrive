@@ -878,6 +878,24 @@ test("React Aria file selection supports replacement, ranges, select all, and es
   await expect(page.getByText(/selected$/)).toBeHidden();
 });
 
+test("image arrows skip non-images and stop at the edges", async ({ page }) => {
+  await page.route("**/api/v1/files?*", route => route.fulfill({ json: { items: [
+    file({ id: alphaId, name: "a.jpg", kind: "file", mimeType: "image/jpeg", size: 10 }),
+    file({ id: rootId, name: "b.txt", kind: "file", mimeType: "text/plain", size: 10 }),
+    file({ id: betaId, name: "c.jpg", kind: "file", mimeType: "image/jpeg", size: 10 }),
+  ] } }));
+  await page.goto("/files");
+  await page.getByRole("row", { name: /a\.jpg/ }).dblclick();
+  const modal = page.getByRole("dialog");
+  await expect(modal).toHaveAccessibleName("a.jpg");
+  await page.keyboard.press("ArrowRight");
+  await expect(modal).toHaveAccessibleName("c.jpg");
+  await page.keyboard.press("ArrowRight");
+  await expect(modal).toHaveAccessibleName("c.jpg");
+  await page.keyboard.press("ArrowLeft");
+  await expect(modal).toHaveAccessibleName("a.jpg");
+});
+
 test("forward selected files to a chosen Telegram channel", async ({ page, isMobile }) => {
   test.skip(isMobile, "Uses desktop multi-selection");
   const sent: string[] = [];

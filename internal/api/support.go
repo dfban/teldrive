@@ -77,7 +77,9 @@ func mapServiceError(err error) error {
 		return problem(http.StatusServiceUnavailable, "service_unavailable", "operation is not available", err)
 	case errors.Is(err, catalog.ErrNotFound), errors.Is(err, uploads.ErrNotFound), errors.Is(err, authn.ErrSessionNotFound), errors.Is(err, authn.ErrAPIKeyNotFound), errors.Is(err, bots.ErrNotFound), errors.Is(err, channels.ErrInvalidChannel), errors.Is(err, shares.ErrNotFound), errors.Is(err, fileops.ErrNotFound):
 		return problem(http.StatusNotFound, "not_found", "resource was not found", err)
-	case errors.Is(err, uploads.ErrExpired), errors.Is(err, authn.ErrFlowNotFound), errors.Is(err, shares.ErrExpired):
+	case errors.Is(err, authn.ErrQRTokenExpired), errors.Is(err, authn.ErrFlowNotFound):
+		return problem(http.StatusGone, "login_expired", "Login expired. Start a new login.", err)
+	case errors.Is(err, uploads.ErrExpired), errors.Is(err, shares.ErrExpired):
 		return problem(http.StatusGone, "upload_expired", "upload session has expired", err)
 	case errors.Is(err, uploads.ErrPartBusy):
 		return problem(http.StatusConflict, "upload_part_busy", "upload part is still being uploaded; retry after the active attempt finishes", err)
